@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.mpl.api.BotFlag
 import dev.mpl.api.CreateInstanceRequest
 import dev.mpl.api.CreateProjectRequest
 import dev.mpl.api.DatabaseInfo
@@ -44,6 +45,8 @@ class AppState(initialClient: MplClient, private val scope: CoroutineScope) {
     var plugins by mutableStateOf<List<PluginStatus>>(emptyList())
         private set
     var busy by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var collapsedGroups by mutableStateOf<Set<String>>(emptySet())
         private set
     val snackbar = SnackbarHostState()
     var closeRequested by mutableStateOf(false)
@@ -90,6 +93,56 @@ class AppState(initialClient: MplClient, private val scope: CoroutineScope) {
     }
 
     fun setProxied(id: InstanceId, proxied: Boolean) = launchFor(id.toString()) { client.updateInstance(id, UpdateInstanceRequest(proxied = proxied)) }
+
+    fun updateInstance(id: InstanceId, request: UpdateInstanceRequest, onDone: () -> Unit = {}) = launchFor(id.toString()) {
+        client.updateInstance(id, request)
+        onDone()
+    }
+
+    suspend fun botFlags(id: InstanceId): List<BotFlag> = client.botFlags(id)
+
+    val groups: List<String> get() = project?.def?.groups.orEmpty()
+
+    fun isCollapsed(group: String) = "$openProject/$group" in collapsedGroups
+
+    fun toggleGroup(group: String) {
+        val key = "$openProject/$group"
+        collapsedGroups = if (key in collapsedGroups) collapsedGroups - key else collapsedGroups + key
+    }
+
+    fun createGroup(name: String, onDone: () -> Unit = {}) {
+        val project = openProject ?: return
+        launchFor("group:$project") {
+            client.createGroup(project, name)
+            onDone()
+        }
+    }
+
+    fun renameGroup(group: String, name: String, onDone: () -> Unit = {}) {
+        val project = openProject ?: return
+        launchFor("group:$project") {
+            client.updateGroup(project, group, name)
+            if (isCollapsed(group)) collapsedGroups = collapsedGroups - "$project/$group" + "$project/$name"
+            onDone()
+        }
+    }
+
+    fun moveGroup(group: String, index: Int) {
+        val project = openProject ?: return
+        launchFor("group:$project") { client.updateGroup(project, group, index = index) }
+    }
+
+    fun removeGroup(group: String) {
+        val project = openProject ?: return
+        launchFor("group:$project") { client.removeGroup(project, group) }
+    }
+
+    fun setGroup(id: InstanceId, group: String?) = launchFor(id.toString()) { client.updateInstance(id, UpdateInstanceRequest(group = group.orEmpty())) }
+
+    fun groupAction(group: String, action: String) {
+        val project = openProject ?: return
+        launchFor("group:$project:$group") { client.group(project, action, group = group) }
+    }
 
     fun setOnlineMode(project: String, online: Boolean) = launchFor(project) { client.updateProject(project, UpdateProjectRequest(online)) }
 

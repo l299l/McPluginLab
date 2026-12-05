@@ -6,6 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Instance groups.** Folders inside a project, for example *hub*, *games* or *test bots*.
+  - GUI: **+ Group** in the sidebar. Right-click an instance to move it into a group. Group headers collapse and have
+    start/stop plus a menu to rename, reorder or delete the group. The Overview page shows one card per group, each
+    with its own start, stop and restart. The New instance dialog has a Group field.
+  - CLI: `mpl group ls|create|rename|rm -P <project>`, `mpl create -g`, `mpl set -g`, `mpl up|down -g <group>`.
+  - Deleting a group keeps its instances.
+- **Settings tab** on every instance: memory, port, JVM arguments, group and behind-proxy.
+- **Change where bots and clients join.** The target, bot count, names and protocol version of SoulFire bots and the
+  player name and target of the Minecraft client can be changed after creation, on the Settings tab or with
+  `mpl set --target/--count/--prefix/--accounts/--protocol/--username`. Changes apply on the next start.
+- **SoulFire settings.** Every SoulFire setting can be set per bot instance:
+  - The Settings tab has a form for the common ones: join delay, reconnect, respawn, `/register` and `/login`,
+    anti-AFK, jumping, eating, armor, chat messages and client brand.
+  - **Show all settings** lists all of them with their defaults and descriptions, read from the SoulFire jar.
+  - CLI: `mpl create|set --sf key=value` and `mpl bot-flags`.
+- **More MCP tools:**
+  - projects: `create_project`, `update_project`, `remove_project`
+  - instances: `update_instance`, `remove_instance`
+  - groups: `create_group`, `rename_group`, `remove_group`
+  - plugins: `link_plugin`, `unlink_plugin`
+  - other: `list_versions`, `list_bot_flags`, `restart_project`
+  - `create_instance` also takes `memory`, `proxied`, `group`, `bot_accounts`, `protocol` and `bot_settings`.
+  - `start_project` and `stop_project` take a `group`.
+
+### Changed
+
+- **New servers are standalone by default.** The New instance dialog leaves *Behind the project's proxy* unchecked,
+  `mpl create` takes `--proxied` instead of `--standalone`, and MCP `create_instance` has `proxied` (default false).
+  Existing servers keep their setting.
+- Bots and clients can only target servers and proxies (not databases or other bots).
+
 ### Fixed
 
 - **Deploying a plugin no longer deletes other plugins with a similar file name.** A link such as `MyPlugin-*.jar`

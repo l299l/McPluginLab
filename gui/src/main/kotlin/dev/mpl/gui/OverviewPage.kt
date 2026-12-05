@@ -60,11 +60,28 @@ fun OverviewPage(state: AppState) {
         if (instances.isEmpty()) {
             Text("No instances yet. Use “Add instance” to create a proxy, servers, bots or a client.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        SECTIONS.forEach { (title, roles) ->
-            val rows = instances.filter { it.def.type.role in roles }
-            if (rows.isEmpty()) return@forEach
-            SectionLabel(title, Modifier.padding(start = 4.dp, top = 8.dp))
+        val groups = project.def.groups
+        val sections = groups.map { group ->
+            Triple(group, true, instances.filter { it.def.group == group }.sortedWith(compareBy({ SECTIONS.indexOfFirst { s -> it.def.type.role in s.second } }, { it.def.name })))
+        } + SECTIONS.map { (title, roles) -> Triple(title, false, instances.filter { it.def.group !in groups && it.def.type.role in roles }) }
+        sections.forEach { (title, isGroup, rows) ->
+            if (rows.isEmpty() && !isGroup) return@forEach
+            Row(Modifier.padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(if (isGroup) "$title  ·  group" else title, Modifier.weight(1f))
+                if (isGroup && rows.isNotEmpty()) {
+                    val groupBusy = state.isBusy("group:${project.def.name}:$title")
+                    TextButton(onClick = { state.groupAction(title, "restart") }, enabled = !groupBusy) { Text("Restart group") }
+                    TextButton(onClick = { state.groupAction(title, "stop") }, enabled = !groupBusy) { Text("Stop group") }
+                    TextButton(onClick = { state.groupAction(title, "start") }, enabled = !groupBusy) { Text("Start group") }
+                }
+            }
             Card(padding = 0.dp) {
+                if (rows.isEmpty()) Text(
+                    "No instances in this group. Right-click an instance in the sidebar to move it here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
                 rows.forEachIndexed { index, info ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     InstanceLine(

@@ -18,16 +18,21 @@ daemon restarts.
 
 | Tool | Purpose |
 |---|---|
-| `list_projects`, `list_instances` | What exists, states, ports and log cursors |
-| `create_instance` | Servers, proxies, MariaDB, bots and clients |
-| `start_project`, `stop_project` | A whole project or some of its instances, in the right order |
+| `list_projects`, `list_instances` | What exists, states, ports, groups and log cursors |
+| `create_project`, `update_project`, `remove_project` | Throwaway projects, online mode, moving folders, cleanup |
+| `create_instance`, `remove_instance` | Servers, proxies, MariaDB, bots and clients (servers are standalone unless `proxied: true`) |
+| `update_instance` | Port, memory, JVM args, group, proxy; bot/client target, names, protocol and SoulFire settings |
+| `list_bot_flags` | Every SoulFire setting of a bot instance, with default and description |
+| `list_versions` | Available versions of a server, proxy, `soulfire`, `minecraft` or `mariadb` |
+| `create_group`, `rename_group`, `remove_group` | Folders of instances in a project |
+| `start_project`, `stop_project`, `restart_project` | A whole project, some of its instances or a group, in the right order |
 | `start`, `restart` | One instance; waits until ready, optionally until a log line (`expect`, `expect_in`) |
 | `stop`, `kill` | Stop gracefully or immediately |
 | `send_command` | Console command, optionally waiting for a matching log line |
 | `bot_command` | SoulFire command for some or all bots, optionally waiting for a log line |
 | `read_log` | Recent lines, or only the lines after a cursor |
 | `wait_for_log` | Wait for a regex in a log |
-| `list_plugins`, `deploy_plugins` | Plugin links and deploying the latest build |
+| `list_plugins`, `link_plugin`, `unlink_plugin`, `deploy_plugins` | Plugin links and deploying the latest build |
 | `db_info`, `db_query`, `db_reset`, `bind_plugin_database` | Project database: connection, SQL, clean slate, plugin config binding (see [Databases](database.md)) |
 | `sync_network`, `set_proxied` | Network configuration and standalone servers |
 | `list_files`, `read_file`, `write_file` | Server folders and configs |

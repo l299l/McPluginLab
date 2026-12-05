@@ -37,12 +37,15 @@ The Network page shows the mode in use.
 
 ## Standalone servers
 
-Sometimes you want a server outside the network next to it, for example a single server to test your plugin's
-non-network mode. Turn off **Behind proxy** on the Overview or Network page, or:
+New servers are standalone unless you put them behind the proxy: tick **Behind the project's proxy** when you
+create one, or pass `--proxied`. Switch an existing server with **Behind proxy** on the Overview, Network or
+Settings page, or:
 
 ```bash
-mpl create demo/solo -t paper --standalone   # when creating
-mpl set demo/solo --proxied false            # later
+mpl create demo/lobby -t paper --proxied     # behind the proxy from the start
+mpl create demo/solo -t paper                # standalone
+mpl set demo/solo --proxied true             # later: join the network
+mpl set demo/lobby --proxied false           # later: leave it
 ```
 
 A standalone server is removed from the proxy's server list (a running Velocity proxy reloads at once), and its

@@ -61,6 +61,7 @@ data class ProjectDef(
     val onlineMode: Boolean = false,
     val forwardingSecret: String = "",
     val plugins: List<PluginLink> = emptyList(),
+    val groups: List<String> = emptyList(),
 )
 
 @Serializable
@@ -126,10 +127,20 @@ data class UpdateInstanceRequest(
     val port: Int? = null,
     val memory: String? = null,
     val jvmArgs: List<String>? = null,
+    /** Folder in the project; an empty string removes the instance from its group. */
+    val group: String? = null,
+    val bots: BotSettings? = null,
+    val client: ClientSettings? = null,
 )
 
 @Serializable
-data class GroupRequest(val instances: List<String> = emptyList(), val wait: Boolean = false)
+data class GroupRequest(val instances: List<String> = emptyList(), val wait: Boolean = false, val group: String? = null)
+
+@Serializable
+data class InstanceGroupRequest(val name: String, val index: Int? = null)
+
+@Serializable
+data class BotFlag(val name: String, val description: String = "", val default: String = "", val type: String = "")
 
 @Serializable
 data class FileEntry(val path: String, val directory: Boolean, val size: Long)
@@ -169,6 +180,7 @@ data class InstanceDef(
     val client: ClientSettings? = null,
     val proxied: Boolean = true,
     val database: DatabaseSettings? = null,
+    val group: String? = null,
 ) {
     val id: InstanceId get() = InstanceId(project, name)
     val effectiveStopCommand: String get() = stopCommand ?: type.defaultStopCommand
@@ -192,8 +204,21 @@ data class BotSettings(
     val prefix: String = "Bot",
     val accounts: List<String> = emptyList(),
     val protocolVersion: String? = null,
+    /** Extra SoulFire settings as CLI flag names without the leading dashes, e.g. `auto-reconnect-enabled` to `true`. */
+    val settings: Map<String, String> = emptyMap(),
 ) {
     val accountNames: List<String> get() = accounts.ifEmpty { (1..count).map { "$prefix$it" } }
+
+    /** Adds or replaces settings; an empty value removes the setting. */
+    fun withSettings(changes: Map<String, String>) = copy(settings = (settings + changes).filterValues { it.isNotEmpty() })
+
+    companion object {
+        /** Parses `key=value` entries (a leading `--` on the key is allowed). */
+        fun parseSettings(entries: List<String>): Map<String, String> = entries.filter { it.isNotBlank() }.associate { entry ->
+            require('=' in entry) { "Expected key=value, got '$entry'" }
+            entry.substringBefore('=').trim().removePrefix("--") to entry.substringAfter('=').trim()
+        }
+    }
 }
 
 @Serializable
@@ -224,9 +249,10 @@ data class CreateInstanceRequest(
     val offlineMode: Boolean = false,
     val bots: BotSettings? = null,
     val client: ClientSettings? = null,
-    val proxied: Boolean = true,
+    val proxied: Boolean = false,
     val databaseName: String? = null,
     val bindAll: Boolean = false,
+    val group: String? = null,
 )
 
 @Serializable data class CommandRequest(val command: String)

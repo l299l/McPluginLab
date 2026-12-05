@@ -86,3 +86,6 @@ val InstanceInfo.summary: String
     get() = def.bots?.let { "${it.accountNames.size} bots → ${it.target}" }
         ?: def.client?.let { "${it.username} · ${def.version}" + (it.target?.let { target -> " → $target" } ?: "") }
         ?: ("${def.type.name.lowercase()} ${def.version}" + (def.port?.let { "  ·  :$it" } ?: ""))
+
+val dev.mpl.api.InstanceDef.isJoinTarget: Boolean
+    get() = port != null && !type.isPlayer && !type.isDatabase

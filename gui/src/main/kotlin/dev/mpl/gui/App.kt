@@ -43,9 +43,10 @@ fun App(state: AppState) {
 @Composable
 private fun ProjectScreen(state: AppState, project: String) {
     var creating by remember { mutableStateOf(false) }
+    var createGroup by remember { mutableStateOf<String?>(null) }
 
     Row(Modifier.fillMaxSize()) {
-        Sidebar(state, onCreate = { creating = true }, modifier = Modifier.width(272.dp).fillMaxHeight())
+        Sidebar(state, onCreate = { group -> createGroup = group; creating = true }, modifier = Modifier.width(272.dp).fillMaxHeight())
         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (state.page) {
@@ -57,7 +58,7 @@ private fun ProjectScreen(state: AppState, project: String) {
         }
     }
 
-    if (creating) CreateInstanceDialog(state, project, onClose = { creating = false })
+    if (creating) CreateInstanceDialog(state, project, initialGroup = createGroup, onClose = { creating = false })
 }
 
 @Composable

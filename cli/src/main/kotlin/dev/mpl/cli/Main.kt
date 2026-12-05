@@ -311,25 +311,27 @@ class Create : ClientCommand("create", "Create an instance, downloading the serv
     private val memory by option("-m", "--memory")
     private val java by option("--java", help = "Java executable")
     private val online by option("--online", help = "Keep online-mode=true").flag()
-    private val standalone by option("--standalone", help = "Keep this server out of the project's proxy network").flag()
+    private val proxied by option("--proxied", help = "Put this server behind the project's proxy (default: standalone)").flag()
+    private val group by option("-g", "--group", help = "Put the instance in this group of the project")
     private val target by option("--target", help = "Bots/client: instance to connect to (proxy or server)")
     private val username by option("--username", help = "Client: offline player name")
     private val count by option("--count", help = "Bots: number of bots").int().default(1)
     private val prefix by option("--prefix", help = "Bots: name prefix").default("Bot")
     private val accounts by option("--accounts", help = "Bots: comma separated names instead of prefix+count")
     private val protocol by option("--protocol", help = "Bots: protocol version (default: target server version)")
+    private val settings by option("--sf", help = "Bots: SoulFire setting key=value, e.g. --sf auto-reconnect-enabled=false (repeatable; see mpl bot-flags)").multiple()
     private val database by option("--database", help = "MariaDB: database name (default: the project name)")
     private val bindAll by option("--bind-all", help = "MariaDB: listen on all interfaces so other machines can connect").flag()
 
     override suspend fun execute(client: MplClient) {
         val id = ref(name)
         echo("Creating $id...")
-        val bots = target?.takeIf { type == InstanceType.SOULFIRE }?.let { BotSettings(it, count, prefix, accounts?.split(',')?.map(String::trim).orEmpty(), protocol) }
+        val bots = target?.takeIf { type == InstanceType.SOULFIRE }?.let { BotSettings(it, count, prefix, accounts?.split(',')?.map(String::trim).orEmpty(), protocol, BotSettings.parseSettings(settings)) }
         val player = if (type == InstanceType.CLIENT) ClientSettings(username ?: id.name, target) else null
         val request = CreateInstanceRequest(
             project = id.project, name = id.name, type = type, version = version, build = build, dir = dir,
-            port = port, memory = memory, java = java, jar = jar, acceptEula = true, offlineMode = !online, bots = bots, client = player, proxied = !standalone,
-            databaseName = database, bindAll = bindAll,
+            port = port, memory = memory, java = java, jar = jar, acceptEula = true, offlineMode = !online, bots = bots, client = player, proxied = proxied,
+            databaseName = database, bindAll = bindAll, group = group,
         )
         val info = client.create(request)
         echo("Created ${info.describe()} in ${info.def.dir}")
@@ -375,25 +377,104 @@ open class ActionCommand(private val action: String, help: String) : ClientComma
 open class ProjectActionCommand(name: String, private val action: String, help: String) : ClientCommand(name, help) {
     private val name by argument(help = "Project")
     private val only by argument(help = "Only these instances (default: all)").multiple()
+    private val group by option("-g", "--group", help = "Only the instances in this group")
     private val noWait by option("--no-wait", help = "Return immediately").flag()
 
     override suspend fun execute(client: MplClient) {
-        client.group(name, action, only, wait = !noWait)
-            .forEach { if (only.isEmpty() || it.def.name in only) echo(it.describe()) }
+        val selected = only + group?.let { client.instances(name).filter { it.def.group == group }.map { it.def.name } }.orEmpty()
+        client.group(name, action, only, wait = !noWait, group = group)
+            .forEach { if (selected.isEmpty() && group == null || it.def.name in selected) echo(it.describe()) }
+    }
+}
+
+class InstanceGroupList : ClientCommand("ls", "List the groups of a project and their instances") {
+    override suspend fun execute(client: MplClient) {
+        val def = client.projects().firstOrNull { it.def.name == project }?.def ?: throw MplException("No project '$project'")
+        val instances = client.instances(project)
+        def.groups.forEach { group -> echo("$group: ${instances.filter { it.def.group == group }.joinToString(", ") { it.def.name }.ifEmpty { "-" }}") }
+        val loose = instances.filter { it.def.group == null }
+        if (loose.isNotEmpty()) echo("(no group): ${loose.joinToString(", ") { it.def.name }}")
+    }
+}
+
+class InstanceGroupCreate : ClientCommand("create", "Create a group in a project") {
+    private val group by argument()
+    override suspend fun execute(client: MplClient) {
+        client.createGroup(project, group)
+        echo("Created group $group in $project")
+    }
+}
+
+class InstanceGroupRename : ClientCommand("rename", "Rename or reorder a group") {
+    private val group by argument()
+    private val newName by argument().optional()
+    private val position by option("--position", help = "Move the group to this position (0 = first)").int()
+    override suspend fun execute(client: MplClient) {
+        client.updateGroup(project, group, newName ?: group, position)
+        echo("Updated group ${newName ?: group} in $project")
+    }
+}
+
+class InstanceGroupRemove : ClientCommand("rm", "Remove a group; its instances are kept and become ungrouped") {
+    private val group by argument()
+    override suspend fun execute(client: MplClient) {
+        client.removeGroup(project, group)
+        echo("Removed group $group from $project")
+    }
+}
+
+class BotFlags : ClientCommand("bot-flags", "List the SoulFire settings a bot instance accepts (use with mpl set --sf key=value)") {
+    private val name by argument(help = "[project/]name of the bot instance")
+    override suspend fun execute(client: MplClient) {
+        val id = ref(name)
+        val current = client.instance(id).def.bots?.settings.orEmpty()
+        client.botFlags(id).forEach { flag ->
+            val value = current[flag.name]?.let { " = $it" } ?: ""
+            echo("${flag.name}$value  (default ${flag.default.ifEmpty { "-" }})  ${flag.description}")
+        }
     }
 }
 
 class Up : ProjectActionCommand("up", "start", "Start a project: proxies and servers first, bots and clients once those are ready")
 class Down : ProjectActionCommand("down", "stop", "Stop a project: bots and clients first, then proxies, then servers")
 
-class SetInstance : ClientCommand("set", "Change instance settings") {
+class SetInstance : ClientCommand("set", "Change instance settings; bot and client changes apply on the next start") {
     private val name by argument(help = "[project/]name")
     private val proxied by option("--proxied", help = "Include the server in the project's proxy network (true/false)").boolean()
     private val port by option("-p", "--port").int()
     private val memory by option("-m", "--memory")
+    private val jvmArgs by option("--jvm-args", help = "Space separated JVM arguments (empty string clears them)")
+    private val group by option("-g", "--group", help = "Move to this group (empty string: no group)")
+    private val target by option("--target", help = "Bots/client: instance to connect to (client: empty string opens the main menu)")
+    private val count by option("--count", help = "Bots: number of bots").int()
+    private val prefix by option("--prefix", help = "Bots: name prefix")
+    private val accounts by option("--accounts", help = "Bots: comma separated names (empty string: use prefix+count)")
+    private val protocol by option("--protocol", help = "Bots: protocol version (empty string: follow the target)")
+    private val settings by option("--sf", help = "Bots: SoulFire setting key=value, lists as key=[a, b] (repeatable, key= removes it; see mpl bot-flags)").multiple()
+    private val username by option("--username", help = "Client: offline player name")
+
     override suspend fun execute(client: MplClient) {
-        val info = client.updateInstance(ref(name), UpdateInstanceRequest(proxied, port, memory))
-        echo("${info.describe()}  memory=${info.def.memory}  proxied=${info.def.proxied}")
+        val id = ref(name)
+        val def = client.instance(id).def
+        val bots = def.bots?.takeIf { target != null || count != null || prefix != null || accounts != null || protocol != null || settings.isNotEmpty() }?.let { bots ->
+            bots.copy(
+                target = target ?: bots.target,
+                count = count ?: bots.count,
+                prefix = prefix ?: bots.prefix,
+                accounts = accounts?.split(',')?.map(String::trim)?.filter(String::isNotEmpty) ?: bots.accounts,
+                protocolVersion = protocol?.let { it.ifBlank { null } } ?: bots.protocolVersion,
+            ).withSettings(BotSettings.parseSettings(settings))
+        }
+        val player = def.client?.takeIf { target != null || username != null }?.let { player ->
+            player.copy(username = username ?: player.username, target = target?.let { it.ifBlank { null } } ?: player.target)
+        }
+        val request = UpdateInstanceRequest(
+            proxied = proxied, port = port, memory = memory,
+            jvmArgs = jvmArgs?.split(' ')?.filter(String::isNotBlank), group = group, bots = bots, client = player,
+        )
+        val info = client.updateInstance(id, request)
+        echo("${info.describe()}  memory=${info.def.memory}  proxied=${info.def.proxied}  group=${info.def.group ?: "-"}")
+        if (info.state.name == "RUNNING" && (bots != null || player != null)) echo("Restart ${info.def.id} to apply the new settings")
     }
 }
 
@@ -492,8 +573,9 @@ fun main(args: Array<String>) {
             GroupCommand("db", "Project database (create one with: mpl create <project>/db --type mariadb)").subcommands(DbInfo(), DbSql(), DbReset()),
             GroupCommand("network", "Proxy network configuration (use -P project)").subcommands(NetworkSync()),
             GroupCommand("file", "Read and write instance files").subcommands(FileList(), FileRead(), FileWrite()),
+            GroupCommand("group", "Group instances of a project into folders (use -P project)").subcommands(InstanceGroupList(), InstanceGroupCreate(), InstanceGroupRename(), InstanceGroupRemove()),
             ListInstances(), Versions(), JavaList(), Create(), Remove(), SetInstance(), Up(), Down(),
-            Start(), Stop(), Restart(), Kill(), Send(), Bot(), Logs(), Wait(), Attach(), Open(),
+            Start(), Stop(), Restart(), Kill(), Send(), Bot(), BotFlags(), Logs(), Wait(), Attach(), Open(),
         ).main(args)
     } catch (e: MplException) {
         System.err.println(e.message)

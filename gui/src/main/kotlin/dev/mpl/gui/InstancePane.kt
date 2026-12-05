@@ -49,10 +49,12 @@ fun InstancePane(state: AppState, info: InstanceInfo) {
             Tab("Console", selected = tab == PaneTab.CONSOLE) { tab = PaneTab.CONSOLE }
             if (isDatabase) Tab("Connection", selected = tab == PaneTab.CONNECTION) { tab = PaneTab.CONNECTION }
             Tab("Files", selected = tab == PaneTab.FILES) { tab = PaneTab.FILES }
+            Tab("Settings", selected = tab == PaneTab.SETTINGS) { tab = PaneTab.SETTINGS }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         key(id, tab, state.connection) {
             if (tab == PaneTab.FILES) FilesTab(state, id)
+            else if (tab == PaneTab.SETTINGS) SettingsTab(state, info)
             else if (tab == PaneTab.CONNECTION) DatabaseTab(state, info)
             else if (openDialogs.intValue > 0) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
             else SwingPanel(factory = { state.console(id).widget }, modifier = Modifier.fillMaxSize())
@@ -71,7 +73,7 @@ fun InstancePane(state: AppState, info: InstanceInfo) {
     )
 }
 
-private enum class PaneTab { CONSOLE, CONNECTION, FILES }
+private enum class PaneTab { CONSOLE, CONNECTION, FILES, SETTINGS }
 
 @Composable
 fun Tab(label: String, selected: Boolean, onClick: () -> Unit) {

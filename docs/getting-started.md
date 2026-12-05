@@ -57,13 +57,17 @@ the GUI offers **Restart daemon** instead (the CLI asks you to run `mpl shutdown
 | Network | Proxy type, forwarding mode, online mode and which servers are behind the proxy |
 | Instance → Console | The live console, with scrollback |
 | Instance → Files | Browse the server folder and edit configs with syntax highlighting |
+| Instance → Settings | Memory, port, JVM arguments, group; for bots and clients the join target, names and every SoulFire setting |
+
+Right-click an instance in the sidebar to move it into a group. Groups are folders inside a project (for example
+*hub*, *games*, *test bots*) with their own start, stop and restart; **+ Group** creates one.
 
 ## Your first project from the command line
 
 ```bash
 mpl project create demo
 mpl create demo/proxy -t velocity
-mpl create demo/lobby -t paper            # latest stable Paper
+mpl create demo/lobby -t paper --proxied  # latest stable Paper, behind the proxy
 mpl up demo
 mpl ls
 mpl send demo/lobby list --expect 'players online'

@@ -21,8 +21,20 @@ with `-P project` or the `MPL_PROJECT` variable. `mpl <command> --help` shows ev
 | `mpl project create <name> [--dir <folder>]` | Create a project |
 | `mpl project set <name> [--online-mode true\|false] [--dir <folder>]` | Change online mode or move the project's folders |
 | `mpl project rm <name> [--delete-files]` | Remove a project and its instances |
-| `mpl up <project> [instances...] [--no-wait]` | Start proxies and servers, then bots and clients once the servers are ready |
-| `mpl down <project> [instances...] [--no-wait]` | Stop bots and clients, then proxies, then servers |
+| `mpl up <project> [instances...] [-g group] [--no-wait]` | Start proxies and servers, then bots and clients once the servers are ready |
+| `mpl down <project> [instances...] [-g group] [--no-wait]` | Stop bots and clients, then proxies, then servers |
+
+## Groups
+
+Groups are folders of instances inside a project. `mpl up` and `mpl down` take `-g group` to start or stop one.
+
+| Command | |
+|---|---|
+| `mpl group ls -P <project>` | Groups and their instances |
+| `mpl group create -P <project> <group>` | Create an empty group |
+| `mpl group rename -P <project> <group> [new-name] [--position n]` | Rename a group or move it (0 = first) |
+| `mpl group rm -P <project> <group>` | Remove a group; its instances stay and become ungrouped |
+| `mpl set <instance> -g <group>` | Move an instance into a group (created if missing); `-g ''` takes it out |
 
 ## Instances
 
@@ -38,16 +50,21 @@ mpl create <project/name> [options]
 | `--dir`, `--jar` | Use an existing folder and jar instead of downloading |
 | `--java` | Pin a Java executable instead of automatic selection |
 | `--online` | Keep `online-mode=true` |
-| `--standalone` | Keep the server out of the project's proxy network |
+| `--proxied` | Put the server behind the project's proxy (servers are standalone by default) |
+| `-g, --group` | Put the instance in a group of the project (created if missing) |
 | `--target` | Bots and clients: instance to connect to |
 | `--count`, `--prefix`, `--accounts`, `--protocol` | Bots: how many, name prefix, explicit names, protocol version |
+| `--sf key=value` | Bots: any SoulFire setting, repeatable (see [Bots and clients](bots-and-clients.md)) |
 | `--username` | Client: offline player name |
 | `--database`, `--bind-all` | MariaDB: database name (default: project name), listen on all interfaces |
 
 | Command | |
 |---|---|
 | `mpl ls` | All instances with type, version, port, state and pid |
-| `mpl set <instance> [--proxied true\|false] [-p port] [-m memory]` | Change instance settings |
+| `mpl set <instance> [--proxied true\|false] [-p port] [-m memory] [--jvm-args '…'] [-g group]` | Change instance settings |
+| `mpl set <bots> [--target t] [--count n] [--prefix p] [--accounts a,b] [--protocol v] [--sf key=value]...` | Change bot settings; `--sf key=` removes a setting |
+| `mpl set <client> [--target t] [--username name]` | Change the client's player or join target (`--target ''` opens the main menu) |
+| `mpl bot-flags <bots>` | Every SoulFire setting with its default and description |
 | `mpl rm <instance> [--delete-files]` | Remove an instance |
 | `mpl start\|restart <instances...> [-w] [-e regex] [--expect-in instance] [--timeout s]` | Start; `-w` waits until ready, `-e` also waits for a log line |
 | `mpl stop\|kill <instances...>` | Stop gracefully or kill |

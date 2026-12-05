@@ -21,6 +21,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -80,10 +81,24 @@ class MplClient(val info: DaemonInfo) : AutoCloseable {
     suspend fun deploy(project: String, plugin: String? = null): List<PluginStatus> =
         http.post("/api/projects/$project/deploy") { auth(); plugin?.let { parameter("plugin", it) } }.parse()
 
-    suspend fun group(project: String, action: String, instances: List<String> = emptyList(), wait: Boolean = false): List<InstanceInfo> =
+    suspend fun group(project: String, action: String, instances: List<String> = emptyList(), wait: Boolean = false, group: String? = null): List<InstanceInfo> =
         http.post("/api/projects/$project/$action") {
-            auth(); contentType(ContentType.Application.Json); setBody(GroupRequest(instances, wait))
+            auth(); contentType(ContentType.Application.Json); setBody(GroupRequest(instances, wait, group))
         }.parse()
+
+    suspend fun createGroup(project: String, name: String, index: Int? = null): ProjectInfo = http.post("/api/projects/$project/groups") {
+        auth(); contentType(ContentType.Application.Json); setBody(InstanceGroupRequest(name, index))
+    }.parse()
+
+    suspend fun updateGroup(project: String, group: String, name: String = group, index: Int? = null): ProjectInfo =
+        http.patch("/api/projects/$project/groups/${group.encodeURLPathPart()}") {
+            auth(); contentType(ContentType.Application.Json); setBody(InstanceGroupRequest(name, index))
+        }.parse()
+
+    suspend fun removeGroup(project: String, group: String): Ok =
+        http.delete("/api/projects/$project/groups/${group.encodeURLPathPart()}") { auth() }.parse()
+
+    suspend fun botFlags(id: InstanceId): List<BotFlag> = http.get("${path(id)}/bot-flags") { auth() }.parse()
 
     suspend fun updateInstance(id: InstanceId, req: UpdateInstanceRequest): InstanceInfo = http.patch(path(id)) {
         auth(); contentType(ContentType.Application.Json); setBody(req)

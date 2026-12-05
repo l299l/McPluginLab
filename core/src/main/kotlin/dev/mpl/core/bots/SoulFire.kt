@@ -1,5 +1,6 @@
 package dev.mpl.core.bots
 
+import dev.mpl.api.BotFlag
 import dev.mpl.api.BotSettings
 import dev.mpl.api.InstanceDef
 import kotlinx.serialization.Serializable
@@ -17,7 +18,12 @@ import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isSymbolicLink
+import kotlin.io.path.name
+import kotlin.io.path.readLines
+import kotlin.io.path.readText
 import kotlin.io.path.writeLines
+import kotlin.io.path.writeText
+import java.util.concurrent.TimeUnit
 
 class SoulFire(private val jarCache: Path, private val runtimeCache: Path) {
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()
@@ -58,7 +64,35 @@ class SoulFire(private val jarCache: Path, private val runtimeCache: Path) {
             add("--bot-protocol-version=$protocolVersion")
             add("--account-file=$accounts")
             add("--account-type=OFFLINE")
+            settings.settings.forEach { (key, value) -> listValues(value).forEach { add("--$key=$it") } }
             addAll(def.args)
+        }
+    }
+
+    /** The settings the SoulFire jar accepts, read once from `--generate-flags` and cached next to the downloaded jars. */
+    @Synchronized
+    fun flags(jar: Path, java: String): List<BotFlag> {
+        val dir = jarCache.resolve("soulfire").createDirectories()
+        val cache = dir.resolve("${jar.name.removeSuffix(".jar")}.flags.json")
+        if (cache.exists()) return json.decodeFromString(cache.readText())
+        val home = prepareHome(dir.resolve("flags-home"))
+        val output = Files.createTempFile(dir, "flags", ".txt")
+        try {
+            val process = ProcessBuilder(java, "-Dsf.cliHomeDir=$home", "-Dterminal.jline=false", "-Dterminal.ansi=false", "-Dsf.flags.v2=true", "-jar", jar.toString(), "--generate-flags")
+                .directory(dir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(output.toFile())
+                .start()
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                process.destroyForcibly()
+                error("SoulFire did not list its settings within 5 minutes")
+            }
+            val flags = parseFlags(output.readLines())
+            check(flags.isNotEmpty()) { "SoulFire printed no settings (exit code ${process.exitValue()})" }
+            cache.writeText(json.encodeToString(flags))
+            return flags
+        } finally {
+            Files.deleteIfExists(output)
         }
     }
 
@@ -85,9 +119,33 @@ class SoulFire(private val jarCache: Path, private val runtimeCache: Path) {
 
     private fun request(url: String) = HttpRequest.newBuilder(URI(url)).header("User-Agent", "McPluginLab/0.1").build()
 
-    private companion object {
-        const val REPO = "soulfiremc-com/SoulFire"
-        const val API = "https://api.github.com/repos/$REPO"
-        val RUNTIME_DIRS = listOf("assets", "libraries", "mc-downloads", "minecraft", "natives")
+    companion object {
+        /** Flags MPL sets itself from the instance settings. */
+        val RESERVED_FLAGS = setOf("start", "account-file", "account-type", "proxy-file", "proxy-type", "bot-address", "bot-protocol-version", "help", "version", "generate-flags")
+        val FLAG_NAME = Regex("^[a-z0-9][a-z0-9-]*$")
+        private val FLAG_ROW = Regex("""\| `--([a-z0-9-]+)` \| `(.*?)` \| (.*) \|\s*$""")
+
+        /** List settings are written like SoulFire shows them, `[a, b, c]`, and passed as one flag per item. */
+        fun listValues(value: String): List<String> =
+            if (value.startsWith("[") && value.endsWith("]")) value.drop(1).dropLast(1).split(", ").filter(String::isNotEmpty) else listOf(value)
+
+        fun parseFlags(lines: List<String>): List<BotFlag> = lines.mapNotNull { line ->
+            val match = FLAG_ROW.find(line) ?: return@mapNotNull null
+            val (name, default, description) = match.destructured
+            if (name in RESERVED_FLAGS) return@mapNotNull null
+            val value = default.replace("\\|", "|")
+            BotFlag(name, description.trim(), value, typeOf(value))
+        }.distinctBy { it.name }
+
+        private fun typeOf(default: String) = when {
+            default == "true" || default == "false" -> "boolean"
+            default.toDoubleOrNull() != null -> "number"
+            default.startsWith("[") && default.endsWith("]") -> "list"
+            else -> "text"
+        }
+
+        private const val REPO = "soulfiremc-com/SoulFire"
+        private const val API = "https://api.github.com/repos/$REPO"
+        private val RUNTIME_DIRS = listOf("assets", "libraries", "mc-downloads", "minecraft", "natives")
     }
 }

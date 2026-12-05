@@ -89,10 +89,10 @@ Create a project in the GUI, or do the same from the command line:
 ```bash
 mpl project create skywars
 mpl create skywars/proxy -t velocity
-mpl create skywars/lobby -t paper -v 26.3
-mpl create skywars/game1 -t paper -v 26.3
-mpl create skywars/dev   -t paper -v 26.3 --standalone          # outside the proxy network
-mpl create skywars/bots  -t soulfire --target proxy --count 3
+mpl create skywars/lobby -t paper -v 26.3 --proxied             # behind the proxy
+mpl create skywars/game1 -t paper -v 26.3 --proxied -g games
+mpl create skywars/dev   -t paper -v 26.3                       # standalone: outside the proxy network
+mpl create skywars/bots  -t soulfire --target proxy --count 3 --sf auto-respawn-enabled=false
 mpl plugin add -P skywars SkyWars ~/SkyWars/target/SkyWars-*.jar
 
 mpl up skywars                                                  # proxy and servers, then the bots

@@ -1,5 +1,6 @@
 package dev.mpl.core
 
+import dev.mpl.api.BotFlag
 import dev.mpl.api.CreateInstanceRequest
 import dev.mpl.api.CreateProjectRequest
 import dev.mpl.api.Event
@@ -243,6 +244,7 @@ class Lab(private val workspace: Workspace, private val scope: CoroutineScope) {
             memory = req.memory ?: if (req.type.isProxy || req.type.isDatabase) "512M" else "2G",
             java = req.java ?: InstanceDef.AUTO_JAVA,
             proxied = req.proxied,
+            group = req.group?.trim()?.ifEmpty { null }?.also { ensureGroup(req.project, it) },
         )
         val existingJar = req.jar
         def = if (req.type.isDatabase) {
@@ -253,14 +255,13 @@ class Lab(private val workspace: Workspace, private val scope: CoroutineScope) {
             def.copy(jar = "", version = version, database = DatabaseSettings(name, password = newSecret(), bindAll = req.bindAll))
         } else if (req.type == InstanceType.SOULFIRE) {
             val bots = requireNotNull(req.bots) { "Bot instances need bot settings (target, count)" }
-            require(instances.containsKey(InstanceId(req.project, bots.target))) { "No instance '${bots.target}' in ${req.project} to connect bots to" }
+            validatePlayer(def.copy(bots = bots))
             val jar = existingJar?.let { dir.resolve(it) }?.also { require(it.exists()) { "Jar $it not found" } } ?: soulFire.download(req.version)
             val version = req.version ?: jar.fileName.toString().removePrefix("SoulFireCLI-").removeSuffix(".jar")
             def.copy(jar = jar.toString(), version = version, bots = bots, javaVersion = JavaRequirements.forInstance(req.type, version))
         } else if (req.type == InstanceType.CLIENT) {
             val client = requireNotNull(req.client) { "Client instances need a username" }
-            require(USERNAME.matches(client.username)) { "Invalid Minecraft username '${client.username}'" }
-            client.target?.let { require(instances.containsKey(InstanceId(req.project, it))) { "No instance '$it' in ${req.project} to join" } }
+            validatePlayer(def.copy(client = client))
             val version = launcher.prepare(req.version ?: launcher.latestRelease()) { println("[$id] $it") }
             def.copy(jar = "", version = version.id, client = client, javaVersion = version.javaVersion?.majorVersion ?: 8)
         } else if (existingJar != null) {
@@ -292,17 +293,111 @@ class Lab(private val workspace: Workspace, private val scope: CoroutineScope) {
     suspend fun updateInstance(id: InstanceId, req: UpdateInstanceRequest): InstanceInfo {
         req.port?.let { port -> require(instances.values.none { it.def.id != id && it.def.port == port }) { "Port $port is already used" } }
         val current = get(id)
+        req.bots?.let { require(current.def.type == InstanceType.SOULFIRE) { "$id is not a bot instance" } }
+        req.client?.let { require(current.def.type == InstanceType.CLIENT) { "$id is not a client instance" } }
+        req.memory?.let { require(MEMORY.matches(it)) { "Invalid memory '$it' (for example 512M or 2G)" } }
+        val group = req.group?.trim()?.let { name -> name.ifEmpty { null }?.also { ensureGroup(id.project, it) } }
         val def = current.def.copy(
             proxied = req.proxied ?: current.def.proxied,
             port = req.port ?: current.def.port,
             memory = req.memory ?: current.def.memory,
             jvmArgs = req.jvmArgs ?: current.def.jvmArgs,
+            group = if (req.group != null) group else current.def.group,
+            bots = req.bots ?: current.def.bots,
+            client = req.client ?: current.def.client,
         )
+        validatePlayer(def)
         workspace.save(def)
         instances[id] = Instance(def, current.process)
         withContext(Dispatchers.IO) { syncNetwork(id.project) }
         _events.emit(Event.InstancesChanged(id.project))
         return info(id)
+    }
+
+    /** Names of the instances in a group of the project. */
+    fun groupMembers(project: String, group: String): List<String> {
+        require(group in project(project).groups) { "No group '$group' in $project" }
+        return instanceDefs(project).filter { it.group == group }.map { it.name }
+    }
+
+    suspend fun createGroup(project: String, name: String, index: Int? = null): ProjectInfo {
+        val group = groupName(name)
+        require(group !in project(project).groups) { "Group '$group' already exists in $project" }
+        val updated = updateProjectDef(project) { def -> def.copy(groups = def.groups.insert(group, index)) }
+        _events.emit(Event.ProjectsChanged)
+        return updated.info()
+    }
+
+    suspend fun updateGroup(project: String, group: String, newName: String?, index: Int?): ProjectInfo {
+        val current = project(project).groups
+        require(group in current) { "No group '$group' in $project" }
+        val name = newName?.let(::groupName) ?: group
+        if (name != group) require(name !in current) { "Group '$name' already exists in $project" }
+        val updated = updateProjectDef(project) { def ->
+            val position = index ?: def.groups.indexOf(group)
+            def.copy(groups = (def.groups - group).insert(name, position))
+        }
+        if (name != group) regroup(project, group, name)
+        _events.emit(Event.ProjectsChanged)
+        return updated.info()
+    }
+
+    suspend fun removeGroup(project: String, group: String) {
+        require(group in project(project).groups) { "No group '$group' in $project" }
+        updateProjectDef(project) { def -> def.copy(groups = def.groups - group) }
+        regroup(project, group, null)
+        _events.emit(Event.ProjectsChanged)
+    }
+
+    private suspend fun regroup(project: String, from: String, to: String?) {
+        instances.values.filter { it.def.project == project && it.def.group == from }.forEach { instance ->
+            val def = instance.def.copy(group = to)
+            workspace.save(def)
+            instances[def.id] = Instance(def, instance.process)
+        }
+        _events.emit(Event.InstancesChanged(project))
+    }
+
+    private fun ensureGroup(project: String, name: String) {
+        val group = groupName(name)
+        if (group !in project(project).groups) {
+            updateProjectDef(project) { def -> def.copy(groups = def.groups + group) }
+            _events.tryEmit(Event.ProjectsChanged)
+        }
+    }
+
+    private fun groupName(name: String): String = name.trim().also { require(GROUP.matches(it)) { "Invalid group name '$name' (1-32 characters, no / or line breaks)" } }
+
+    private fun List<String>.insert(value: String, index: Int?): List<String> =
+        toMutableList().apply { add(index?.coerceIn(0, size) ?: size, value) }
+
+    private fun validatePlayer(def: InstanceDef) {
+        def.bots?.let { bots ->
+            val target = instances[InstanceId(def.project, bots.target)]?.def
+            require(target != null && target.name != def.name) { "No instance '${bots.target}' in ${def.project} to connect bots to" }
+            require(target.port != null && target.type != InstanceType.SOULFIRE) { "Bots cannot connect to ${target.id}" }
+            require(bots.count in 1..MAX_BOTS) { "Bot count must be between 1 and $MAX_BOTS" }
+            bots.accounts.forEach { require(USERNAME.matches(it)) { "Invalid bot name '$it'" } }
+            require(bots.accounts.isNotEmpty() || USERNAME.matches("${bots.prefix}${bots.count}")) { "Invalid bot name prefix '${bots.prefix}'" }
+            bots.settings.keys.forEach { key ->
+                require(SoulFire.FLAG_NAME.matches(key)) { "Invalid SoulFire setting '$key'" }
+                require(key !in SoulFire.RESERVED_FLAGS) { "SoulFire setting '$key' is managed by McPluginLab" }
+            }
+        }
+        def.client?.let { client ->
+            require(USERNAME.matches(client.username)) { "Invalid Minecraft username '${client.username}'" }
+            client.target?.let { target ->
+                val instance = instances[InstanceId(def.project, target)]?.def
+                require(instance != null && instance.port != null && !instance.type.isPlayer && !instance.type.isDatabase) { "No server or proxy '$target' in ${def.project} to join" }
+            }
+        }
+    }
+
+    /** The settings the bot instance's SoulFire version accepts. */
+    suspend fun botFlags(id: InstanceId): List<BotFlag> = withContext(Dispatchers.IO) {
+        val def = get(id).def
+        require(def.type == InstanceType.SOULFIRE) { "$id is not a bot instance" }
+        soulFire.flags(Path(def.jar), javaFor(def))
     }
 
     suspend fun startGroup(project: String, names: List<String>): List<InstanceInfo> {
@@ -538,6 +633,9 @@ class Lab(private val workspace: Workspace, private val scope: CoroutineScope) {
 
     private companion object {
         val NAME = Regex("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$")
+        val GROUP = Regex("^[^/\\r\\n]{1,32}$")
+        val MEMORY = Regex("^[0-9]+[KkMmGg]$")
+        const val MAX_BOTS = 500
         val USERNAME = Regex("^[A-Za-z0-9_]{3,16}$")
         const val READY_TIMEOUT_MS = 5 * 60_000L
     }

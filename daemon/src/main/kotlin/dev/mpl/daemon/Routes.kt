@@ -7,6 +7,7 @@ import dev.mpl.api.CreateProjectRequest
 import dev.mpl.api.Event
 import dev.mpl.api.FileContent
 import dev.mpl.api.GroupRequest
+import dev.mpl.api.InstanceGroupRequest
 import dev.mpl.api.InstanceId
 import dev.mpl.api.LogPage
 import dev.mpl.api.MplJson
@@ -111,6 +112,18 @@ fun Application.module(daemon: Daemon) {
                         daemon.lab.removeProject(call.parameters["project"]!!, call.request.queryParameters["deleteFiles"].toBoolean())
                         call.respond(Ok())
                     }
+                    post("/groups") {
+                        val request = call.receive<InstanceGroupRequest>()
+                        call.respond(daemon.lab.createGroup(call.project, request.name, request.index))
+                    }
+                    patch("/groups/{group}") {
+                        val request = call.receive<InstanceGroupRequest>()
+                        call.respond(daemon.lab.updateGroup(call.project, call.parameters["group"]!!, request.name, request.index))
+                    }
+                    delete("/groups/{group}") {
+                        daemon.lab.removeGroup(call.project, call.parameters["group"]!!)
+                        call.respond(Ok())
+                    }
                     groupRoute(daemon, "start", Lab::startGroup)
                     groupRoute(daemon, "stop", Lab::stopGroup)
                     groupRoute(daemon, "restart", Lab::restartGroup)
@@ -129,8 +142,10 @@ fun Application.module(daemon: Daemon) {
 private fun Route.groupRoute(daemon: Daemon, action: String, run: suspend Lab.(String, List<String>) -> List<*>) = post("/$action") {
     val request = call.receive<GroupRequest>()
     val project = call.project
-    if (request.wait) daemon.lab.run(project, request.instances)
-    else daemon.scope.launch { runCatching { daemon.lab.run(project, request.instances) } }
+    val names = request.instances + request.group?.let { daemon.lab.groupMembers(project, it) }.orEmpty()
+    if (request.group != null && names.isEmpty()) return@post call.respond(daemon.lab.list(project))
+    if (request.wait) daemon.lab.run(project, names)
+    else daemon.scope.launch { runCatching { daemon.lab.run(project, names) } }
     call.respond(daemon.lab.list(project))
 }
 
@@ -146,6 +161,7 @@ private fun Route.instanceRoutes(lab: Lab) {
     post("/restart") { call.respond(if (call.waits) lab.restart(call.instanceId) else lab.requestRestart(call.instanceId)) }
     post("/kill") { call.respond(lab.kill(call.instanceId)) }
 
+    get("/bot-flags") { call.respond(lab.botFlags(call.instanceId)) }
     get("/db") { call.respond(lab.databaseInfo(call.instanceId)) }
     post("/sql") {
         val request = call.receive<SqlRequest>()

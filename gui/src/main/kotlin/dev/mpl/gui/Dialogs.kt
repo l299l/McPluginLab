@@ -81,7 +81,7 @@ fun CreateProjectDialog(state: AppState, onClose: () -> Unit) {
 }
 
 @Composable
-fun CreateInstanceDialog(state: AppState, project: String, onClose: () -> Unit) {
+fun CreateInstanceDialog(state: AppState, project: String, initialGroup: String? = null, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(InstanceType.PAPER) }
     var versions by remember { mutableStateOf(emptyList<String>()) }
@@ -90,10 +90,11 @@ fun CreateInstanceDialog(state: AppState, project: String, onClose: () -> Unit) 
     var memory by remember { mutableStateOf("") }
     var acceptEula by remember { mutableStateOf(true) }
     var offline by remember { mutableStateOf(true) }
-    var proxied by remember { mutableStateOf(true) }
+    var proxied by remember { mutableStateOf(false) }
+    var group by remember { mutableStateOf(initialGroup.orEmpty()) }
     val hasProxy = state.projectInstances.any { it.def.type.isProxy }
     var submitted by remember { mutableStateOf(false) }
-    val targets = state.projectInstances.map { it.def }.filter { it.type != InstanceType.SOULFIRE }
+    val targets = state.projectInstances.map { it.def }.filter { it.isJoinTarget }
     var target by remember { mutableStateOf(targets.firstOrNull { it.type.isProxy }?.name ?: targets.firstOrNull()?.name.orEmpty()) }
     var count by remember { mutableStateOf("2") }
     var prefix by remember { mutableStateOf("Bot") }
@@ -168,7 +169,8 @@ fun CreateInstanceDialog(state: AppState, project: String, onClose: () -> Unit) 
                 if (hasProxy) CheckRow("Behind the project's proxy (off: standalone server with its own port)", proxied) { proxied = it }
             }
         }
-        DialogButtons(confirm = if (creating) "Downloading…" else "Create", enabled = canCreate, onCancel = onClose) {
+        DropdownField("Group (optional, type a new name to create one)", group, listOf(NO_GROUP) + state.groups, editable = true) { group = if (it == NO_GROUP) "" else it }
+        DialogButtons(confirm = if (creating) "Downloading…" else "Create", enabled = canCreate && group.length <= 32 && '/' !in group, onCancel = onClose) {
             submitted = true
             val request = CreateInstanceRequest(
                 project = project,
@@ -185,6 +187,7 @@ fun CreateInstanceDialog(state: AppState, project: String, onClose: () -> Unit) 
                 proxied = proxied,
                 databaseName = databaseName.ifBlank { null }.takeIf { type.isDatabase },
                 bindAll = bindAll && type.isDatabase,
+                group = group.trim().ifEmpty { null },
             )
             state.createInstance(request, onDone = onClose)
         }
@@ -198,19 +201,20 @@ private val TYPE_GROUPS = listOf(
     "Player" to listOf(InstanceType.SOULFIRE, InstanceType.CLIENT),
 )
 private val TYPE_LABELS = mapOf(InstanceType.SOULFIRE to "soulfire bots", InstanceType.CLIENT to "minecraft client")
-private const val NO_TARGET = "main menu"
+internal const val NO_TARGET = "main menu"
+internal const val NO_GROUP = "no group"
 
 @Composable
-private fun ChoiceField(label: String, value: String, choices: List<String>, onChange: (String) -> Unit) =
+internal fun ChoiceField(label: String, value: String, choices: List<String>, onChange: (String) -> Unit) =
     DropdownField(label, value, choices, editable = false, onChange = onChange)
 
 @Composable
-private fun VersionField(version: String, versions: List<String>, onChange: (String) -> Unit) =
+internal fun VersionField(version: String, versions: List<String>, onChange: (String) -> Unit) =
     DropdownField("Version", version, versions.take(60), editable = true, onChange = onChange)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DropdownField(label: String, value: String, choices: List<String>, editable: Boolean, onChange: (String) -> Unit) {
+internal fun DropdownField(label: String, value: String, choices: List<String>, editable: Boolean, onChange: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded, onExpandedChange = { expanded = it }) {
         val anchor = if (editable) ExposedDropdownMenuAnchorType.PrimaryEditable else ExposedDropdownMenuAnchorType.PrimaryNotEditable
@@ -225,6 +229,16 @@ private fun DropdownField(label: String, value: String, choices: List<String>, e
         ExposedDropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 260.dp)) {
             choices.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { onChange(it); expanded = false }) }
         }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, label: String, initial: String = "", confirm: String, onClose: () -> Unit, onConfirm: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    val valid = name.trim().let { it.isNotEmpty() && it.length <= 32 && '/' !in it }
+    MplDialog(title, onClose, width = 420) {
+        OutlinedTextField(name, { name = it }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        DialogButtons(confirm = confirm, enabled = valid && name.trim() != initial, onCancel = onClose) { onConfirm(name.trim()) }
     }
 }
 
@@ -315,7 +329,7 @@ private fun versionGlob(path: String): String {
 }
 
 @Composable
-private fun DialogButtons(confirm: String, enabled: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun DialogButtons(confirm: String, enabled: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = onCancel) { Text("Cancel") }
         Spacer(Modifier.size(8.dp))
@@ -345,7 +359,7 @@ fun QuitDialog(state: AppState, onKeepRunning: () -> Unit, onQuit: () -> Unit) {
 val openDialogs = mutableIntStateOf(0)
 
 @Composable
-private fun MplDialog(title: String, onClose: () -> Unit, width: Int = 560, content: @Composable ColumnScope.() -> Unit) {
+internal fun MplDialog(title: String, onClose: () -> Unit, width: Int = 560, content: @Composable ColumnScope.() -> Unit) {
     DisposableEffect(Unit) {
         openDialogs.intValue++
         onDispose { openDialogs.intValue-- }

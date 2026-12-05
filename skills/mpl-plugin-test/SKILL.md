@@ -17,7 +17,7 @@ Report results as a table (step | expectation | evidence log line | pass/fail).
 
 ## 2. Safety rules
 - Do not stop, kill, restart or recreate instances you did not need for this test; never use `stop_project` on a project the user was already running. Prefer `restart` of just the plugin's target servers.
-- Never create instances on ports 25565-25568 or 25577 (the user's live setups). For a throwaway setup create a new project and pass `port` in the 30000+ range.
+- Never create instances on ports 25565-25568 or 25577 (the user's live setups). For a throwaway setup `create_project` a new project and pass `port` in the 30000+ range.
 - `kill` only if `stop` hangs. Don't edit server files unrelated to the plugin under test.
 
 ## 3. Build
@@ -26,8 +26,8 @@ On failure fix the compile error first; do not deploy a stale jar.
 
 ## 4. Deploy
 `list_plugins(project)` shows links (source, targets, current jar, last deploy). Then `deploy_plugins(project[, plugin])`;
-running targets restart if the link says so. If the plugin has no link, ask the user for the jar/target rather than guessing
-(`mpl plugin add -P <project> <name> <jar>` is the CLI way).
+running targets restart if the link says so. If the plugin has no link, `link_plugin(project, name, source=<built jar or glob>, targets?)`
+once you know which jar the build produces; ask the user when the targets are not obvious.
 
 ## 5. Start
 - Whole project: `start_project(project[, instances])` - proxy and servers first, bots after the servers are ready.
@@ -35,7 +35,10 @@ running targets restart if the link says so. If the plugin has no link, ask the 
   to also wait for a line, e.g. `expect: "MyPlugin v.* enabled"`, `expect_in: "demo/lobby"`.
 - Confirm the plugin loaded: `read_log` and look for its enable line; `Could not load` / `Error occurred while enabling` means fail.
 - Missing instances: `create_instance(instance="project/name", type=paper|folia|purpur|spigot|velocity|waterfall|bungeecord|mariadb|soulfire|client, version?, port?)`;
-  bots need `bot_target` (name of proxy/server), `bot_count`, `bot_prefix`.
+  servers are standalone unless you pass `proxied: true` (do that for backends of a proxy). Bots need `bot_target` (name of proxy/server),
+  `bot_count`, `bot_prefix`; `bot_settings` takes SoulFire settings (`key=value` lines, see `list_bot_flags`), e.g. `auto-register-enabled=true`
+  for AuthMe-style servers. `list_versions(software)` lists versions.
+- Point bots or a client elsewhere: `update_instance(instance, target=...)` then `restart` it.
 
 - Plugin needs a database: `create_instance(instance="project/db", type=mariadb)` (once per project), start it, start the
   server once so the plugin writes its config, then `bind_plugin_database(project, plugin, file="plugins/X/config.yml",
@@ -62,6 +65,7 @@ Stop after about 3 failed rounds and report what you know instead of looping.
 
 ## 9. Cleanup
 Stop (`stop` / `stop_project`) only what you started for this test, bots and clients first. Leave the user's pre-existing instances running.
+Remove throwaway instances or projects you created with `remove_instance` / `remove_project` (`delete_files: true` only for folders you created).
 
 ## Recipes
 - **Join flow:** `start_project` -> `bot_command` `say /join` with `expect` the arena/join message in the game server.
@@ -71,6 +75,8 @@ Stop (`stop` / `stop_project`) only what you started for this test, bots and cli
 - **Proxy plugins:** target the proxy instance (velocity/waterfall/bungeecord) in `deploy_plugins` and read its log.
 
 ## Tools
-`list_projects` `list_instances` `create_instance` `start` `restart` `stop` `kill` `start_project` `stop_project` `send_command`
-`bot_command` `read_log` `wait_for_log` `list_plugins` `deploy_plugins` `sync_network` `set_proxied` `list_files` `read_file` `write_file`.
+`list_projects` `create_project` `update_project` `remove_project` `list_instances` `create_instance` `update_instance` `remove_instance`
+`list_versions` `list_bot_flags` `create_group` `rename_group` `remove_group` `start` `restart` `stop` `kill` `start_project` `stop_project`
+`restart_project` `send_command` `bot_command` `read_log` `wait_for_log` `list_plugins` `link_plugin` `unlink_plugin` `deploy_plugins`
+`bind_plugin_database` `db_info` `db_query` `db_reset` `sync_network` `set_proxied` `list_files` `read_file` `write_file`.
 Details: `docs/ai-agents.md` in the McPluginLab repo.
